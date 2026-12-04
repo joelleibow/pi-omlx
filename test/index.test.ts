@@ -68,13 +68,6 @@ interface SessionShape {
 	mode: string;
 }
 
-// What the session's model registry answers. A defined `getProviderAuth` is
-// what "configured" means, so a test can tell the two registry questions apart.
-interface SessionAnswers {
-	providerAuth?: () => Promise<unknown>;
-	providerAuthStatus?: () => unknown;
-}
-
 type Handler = (event?: unknown, ctx?: unknown) => unknown;
 
 function jsonResponse(body: unknown): Response {
@@ -124,28 +117,12 @@ function fakePi() {
 		},
 		beforeProviderRequest: (event: unknown, ctx: unknown) =>
 			handlers.get("before_provider_request")?.(event, ctx),
+		// The context carries no model registry: the start decides its warning
+		// from the stored entry alone, so a read of the registry throws here.
 		startSession: async (
 			shape: SessionShape = { hasUI: true, mode: "rpc" },
-			answers: SessionAnswers = {},
-		): Promise<string[]> => {
-			const asked: string[] = [];
-			const modelRegistry = {
-				getProviderAuth: async (provider: string) => {
-					asked.push(`getProviderAuth:${provider}`);
-					return answers.providerAuth
-						? answers.providerAuth()
-						: { auth: { apiKey: "resolved-key" } };
-				},
-				getProviderAuthStatus: (provider: string) => {
-					asked.push(`getProviderAuthStatus:${provider}`);
-					return answers.providerAuthStatus?.() ?? { configured: true };
-				},
-			};
-			await handlers.get("session_start")?.(
-				{},
-				{ ...shape, ui: { notify }, modelRegistry },
-			);
-			return asked;
+		): Promise<void> => {
+			await handlers.get("session_start")?.({}, { ...shape, ui: { notify } });
 		},
 	};
 }
@@ -185,10 +162,7 @@ interface DriveContext {
 	beforeProviderRequest: (event: unknown, ctx: unknown) => unknown;
 	load: () => Promise<void>;
 	stdout: () => string[];
-	startSession: (
-		shape?: SessionShape,
-		answers?: SessionAnswers,
-	) => Promise<string[]>;
+	startSession: (shape?: SessionShape) => Promise<void>;
 	stderr: () => string[];
 }
 
@@ -327,23 +301,18 @@ function storeCredential(record: Record<string, unknown>): void {
 	);
 }
 
-// catalog-discovery: ruling C1's landed-model warning, once, naming /model.
-test("a configured start with no models warns once and names /model", async () => {
+// catalog-discovery: a start before any refresh has published is expected, and
+// the models arrive on their own, so it warns about nothing.
+test("a configured start with no models warns about nothing", async () => {
+	storeCredential({ type: "api_key", key: "stored-key" });
 	await driveExtension({}, async ({ notifies, startSession }) => {
 		await startSession();
-		assert.equal(
-			notifies.length,
-			1,
-			"the start did not show exactly one warning",
-		);
-		assert.match(notifies[0]?.message ?? "", /\/model/);
-		assert.equal(notifies[0]?.type, "warning");
+		assert.deepEqual(notifies, [], "a start with no models warned");
 	});
 });
 
 // credential-resolution + catalog-discovery: an OAuth-shaped entry is not a
-// login any more, and the start says how to replace it — once, and not with the
-// landed-model warning beside it.
+// login any more, and the start says how to replace it, once.
 test("an oauth-shaped entry shows the remedy and nothing else", async () => {
 	storeCredential({
 		type: "oauth",
@@ -358,8 +327,6 @@ test("an oauth-shaped entry shows the remedy and nothing else", async () => {
 	await driveExtension({}, async ({ notifies, providers, startSession }) => {
 		const provider = providers[0];
 		assert.ok(provider, "the factory registered no provider");
-		// With no models the landed-model warning would also fire: the remedy
-		// is the one that wins, and it is the only one.
 		await startSession();
 		assert.equal(notifies.length, 1, "the start did not show one warning");
 		const message = notifies[0]?.message ?? "";
@@ -370,15 +337,11 @@ test("an oauth-shaped entry shows the remedy and nothing else", async () => {
 		assert.match(message, /choose OMLX/);
 		assert.match(message, /\/login omlx/);
 		assert.ok(message.indexOf("/logout") < message.indexOf("/login"), message);
-		assert.ok(
-			!message.includes("/model"),
-			`the landed warning followed: ${message}`,
-		);
-		// Boundary: the entry wins even when models are present.
+		// Boundary: the remedy shows whether or not models are present.
 		await publishCatalog(provider);
 		await startSession();
 		assert.equal(notifies.length, 2, "the start with models showed no warning");
-		assert.ok(!(notifies[1]?.message ?? "").includes("/model"));
+		assert.equal(notifies[1]?.message, message);
 	});
 
 	assert.deepEqual(readFileSync(authPath), before, "the entry was rewritten");
@@ -388,53 +351,24 @@ test("a warm start and an unconfigured start notify nothing", async () => {
 	await driveExtension({}, async ({ notifies, providers, startSession }) => {
 		const provider = providers[0];
 		assert.ok(provider, "the factory registered no provider");
+		await startSession();
+		assert.deepEqual(notifies, [], "an unconfigured start warned");
 		await publishCatalog(provider);
 		await startSession();
 		assert.deepEqual(notifies, [], "a warm start warned");
-		await startSession(undefined, { providerAuth: async () => undefined });
-		assert.deepEqual(notifies, [], "an unconfigured start warned");
 	});
-});
-
-test("the notice reads getProviderAuth and provider.getModels", async () => {
-	await driveExtension(
-		{},
-		async ({ notifies, providers, startSession, stderr }) => {
-			// The status snapshot says configured; the resolution says nothing. A
-			// handler reading the status would warn here.
-			const asked = await startSession(undefined, {
-				providerAuth: async () => undefined,
-				providerAuthStatus: () => ({ configured: true }),
-			});
-			assert.deepEqual(notifies, [], "the status snapshot decided the warning");
-			assert.ok(asked.includes("getProviderAuth:omlx"), asked.join());
-			assert.ok(
-				!asked.some((question) =>
-					question.startsWith("getProviderAuthStatus:"),
-				),
-				asked.join(),
-			);
-
-			// A rejection counts as unconfigured and surfaces nothing.
-			await startSession(undefined, {
-				providerAuth: () => Promise.reject(new Error("ModelsError: auth")),
-			});
-			assert.deepEqual(notifies, []);
-			assert.deepEqual(stderr(), []);
-
-			// The count is the list the provider serves, so one model is a warm start.
-			const provider = providers[0];
-			assert.ok(provider, "the factory registered no provider");
-			await publishCatalog(provider);
-			await startSession();
-			assert.deepEqual(notifies, [], "a start with one model warned");
-		},
-	);
 });
 
 // catalog-discovery: pi's `notify` is a no-op where it has no session UI, so a
 // print or json run stays silent about it.
 test("a print-mode start and a json-mode start write nothing to stdout or stderr", async () => {
+	// The one state that warns, so the silence is the missing UI's doing.
+	storeCredential({
+		type: "oauth",
+		access: "old-key",
+		refresh: "",
+		expires: 0,
+	});
 	await driveExtension({}, async ({ startSession, stderr, stdout }) => {
 		await startSession({ hasUI: false, mode: "print" });
 		await startSession({ hasUI: false, mode: "json" });

@@ -18,7 +18,7 @@ Pi reads a stored key that begins with `$` or `!` as a template or a command. A 
 
 Earlier versions stored the `omlx` entry as an `oauth`-typed credential. Pi no longer reads that shape for `omlx`, so a saved login from an earlier version stops working. Run `/logout`, choose **OMLX** in the list it opens, then run `/login omlx` and enter the server URL again; the new login overwrites the entry. The first start after an upgrade also warns you about this once.
 
-## Startup, the model store, and the warnings
+## Startup, the model store, and the warning
 
 Pi keeps the catalog. A successful refresh publishes the models into Pi's model store, `models-store.json` under Pi's agent directory, keyed `omlx`. Pi restores that store before a session exists, so a session starts with the models the last refresh published and never waits on the network; the refresh runs after the session is up. Pi refreshes over the network at a session's start, after a login, when `/model` opens, and at RPC startup, and never on a timer. A model added on the server therefore appears at the next of those triggers and not before.
 
@@ -28,12 +28,11 @@ The extension's own cache, `~/.pi/agent/cache/omlx-models.json`, is no longer re
 
 A saved default written as a model's folder name stops resolving once the server publishes an alias for that model: Pi's `defaultModel` matches the id, the id is now the alias, and each start lands, without a warning, on the model Pi falls back to: another provider's default, or the first available model, which can be a different OMLX model. Save the alias as the default once — highlight it in `/model` and press `Ctrl+S`, or edit `defaultModel` in Pi's `settings.json`. Typing `/model <alias>` or pressing Enter switches only the current session. A `models.json` `modelOverrides` key or a glob `enabledModels` entry written as the folder name misses the same way.
 
-The extension shows at most one warning at a session's start, and never two:
+The extension shows one warning at a session's start, and only when the stored `omlx` entry is OAuth-shaped:
 
 - `oMLX still holds an old OAuth-style login that pi no longer reads; run /logout, choose OMLX, then run /login omlx.`
-- `oMLX is configured but pi holds no oMLX models yet, so this session landed on another provider's model; choose one with /model.`
 
-The first one wins when the stored entry is OAuth-shaped. The second appears when `omlx` is configured and Pi holds no `omlx` model, which covers a first start before any refresh has published. A start that holds your models, and a start with nothing configuring `omlx`, show nothing. The warning is a UI notice, so interactive sessions show it above the editor and `-p` and JSON runs show none, because Pi gives the extension no UI there.
+A start where Pi holds no `omlx` model yet, such as a first start before any refresh has published, shows nothing: the session opens on another provider's model, and the models appear in `/model` once the refresh publishes them. The warning is a UI notice, so interactive sessions show it above the editor and `-p` and JSON runs show none, because Pi gives the extension no UI there.
 
 If you define `omlx` yourself in Pi's `models.json`, Pi composes that entry above this provider. The login, the check and the resolution stay this extension's.
 

@@ -9,7 +9,7 @@ Switch between your local and remote models effortlessly using Pi's built-in `/m
 
 ## ✨ Features
 
-* Auto discovery: Pi fetches your OMLX models at a session's start, after a login and when `/model` opens, never on a timer, and a session's start never waits on the network. A first start with no stored catalog warns once that the session landed on another provider's model.
+* Auto discovery: Pi fetches your OMLX models at a session's start, after a login and when `/model` opens, never on a timer, and a session's start never waits on the network. A first start with no stored catalog opens on another provider's model, without a warning, until the first refresh publishes yours.
 * Native integration: login uses Pi's standard `/login`, and models use Pi's standard `/model` menu.
 * Smart overrides: applies per-request thinking controls based on each model's `thinkingDefault` metadata, and keeps applying the `off` controls to a session left on a model a refresh renamed.
 

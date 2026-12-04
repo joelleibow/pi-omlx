@@ -92,48 +92,38 @@ A publish whose refresh was aborted or superseded SHALL write nothing and change
 - **WHEN** a newer refresh of `omlx` starts before an older one publishes
 - **THEN** the older one's publish changes nothing
 
-### Requirement: A Session Start Warns At Most Once About The Model It Landed On
+### Requirement: A Session Start Warns Only About An Old OAuth Login
 
-At a session's start the extension SHALL show at most one warning. For an OAuth-shaped stored `omlx` entry it SHALL be ruling B's `/logout` then `/login` remedy; otherwise, when `omlx` resolves as configured and pi holds no `omlx` model, it SHALL warn that the session landed on another provider's model and name `/model`. A configured start with models, and an unconfigured start, SHALL show nothing (`owner-rulings.md`, 2026-11-12 C1; `council.md` C1).
+At a session's start the extension SHALL show at most one warning, decided by the stored `omlx` entry's type alone: for an OAuth-shaped entry it SHALL be ruling B's `/logout` then `/login` remedy, and otherwise it SHALL show nothing. A start where pi holds no `omlx` model SHALL NOT warn, because a refresh publishes the models on its own (Joel, 2026-12-04, retiring 2026-11-12 C1's landed-model warning: *"Those models will always load eventually so the warning is just unnecessary."*).
 
-#### Scenario: A configured start with no models warns once
+#### Scenario: A configured start with no models warns about nothing
 
-- **WHEN** a session starts, `omlx` resolves as configured, and pi holds no `omlx` model
-- **THEN** one warning says the session landed on another provider's model
-- **AND** it names `/model` as the way to switch
-- **AND** that start shows no second warning
+- **WHEN** a session starts, the stored `omlx` entry is `api_key`-typed, and pi holds no `omlx` model
+- **THEN** no warning is shown
 
 #### Scenario: A configured start with models warns about nothing
 
-- **WHEN** a session starts, `omlx` resolves as configured, and pi holds at least one `omlx` model
+- **WHEN** a session starts, the stored `omlx` entry is `api_key`-typed, and pi holds at least one `omlx` model
 - **THEN** no warning is shown
 
 #### Scenario: The OAuth-shaped entry takes the warning
 
-- **WHEN** the stored `omlx` entry is `oauth`-typed, whatever `omlx` reports
+- **WHEN** the stored `omlx` entry is `oauth`-typed, whether or not pi holds `omlx` models
 - **THEN** the only warning names `/logout` then `/login`
-- **AND** the landed-model warning is not shown
 
 #### Scenario: An unconfigured start warns about nothing
 
 - **WHEN** nothing configures `omlx`
 - **THEN** no warning is shown
 
-#### Scenario: The configured state comes from pi's provider auth status
+#### Scenario: The start asks pi's model registry nothing
 
 - **WHEN** the extension decides whether to warn
-- **THEN** it treats a defined answer from `getProviderAuth("omlx")` as configured, and a rejection as unconfigured
-- **AND** it never reads `hasConfiguredAuth` with a provider id, which takes a model and would report false (`model-registry.js:31-33`; measured in `scratch-michael/has-configured.mjs`)
-
-#### Scenario: The model count is the list pi chose from
-
-- **WHEN** the extension decides whether the start landed on another provider's model
-- **THEN** it counts the models `provider.getModels()` serves
-- **AND** it reads no catalog list of its own (`research-chidi.md` addendum `ebf305b8` Q4)
+- **THEN** it reads only the stored entry's type, and asks the session's model registry nothing
 
 #### Scenario: A run with no session UI writes nothing
 
-- **WHEN** the session runs in print or json mode and the warning's state holds
+- **WHEN** the session runs in print or json mode and the stored entry is `oauth`-typed
 - **THEN** nothing is written to stdout or stderr (`runner.js:132-136`, `print-mode.js:60`)
 
 ### Requirement: The Extension Never Chooses The Session's Model

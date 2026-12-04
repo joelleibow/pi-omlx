@@ -13,23 +13,10 @@ export default async function (pi: ExtensionAPI): Promise<void> {
 	const provider = createOmlxProvider();
 	pi.registerProvider(provider);
 
-	// Ruling C1: at most one warning per start, decided from the live context and
-	// the list pi chose from. Nothing here selects or moves a model.
-	pi.on("session_start", async (_event, ctx) => {
-		const storedType = readOmlxCredential()?.type;
-		const auth = await ctx.modelRegistry
-			.getProviderAuth(PROVIDER)
-			.catch((error: unknown) => {
-				omlxDebug("startup_auth_check_failed", {
-					error: error instanceof Error ? error.message : String(error),
-				});
-				return undefined;
-			});
-		const notice = startupNotice({
-			storedType,
-			configured: auth !== undefined,
-			modelCount: provider.getModels().length,
-		});
+	// At most one warning per start, decided by the stored entry alone. Nothing
+	// here selects or moves a model.
+	pi.on("session_start", (_event, ctx) => {
+		const notice = startupNotice(readOmlxCredential()?.type);
 		if (notice) ctx.ui.notify(notice, "warning");
 	});
 
